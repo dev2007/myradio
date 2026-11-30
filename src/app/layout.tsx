@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PlayerProvider } from "@/lib/player-context";
 import { FavoritesProvider, HistoryProvider } from "@/lib/favorites-context";
+import { SWRegister } from "@/components/SWRegister";
 
 export const metadata: Metadata = {
   title: "我的广播 · 全球电台收音机",
@@ -11,6 +12,9 @@ export const metadata: Metadata = {
     capable: true,
     title: "我的广播",
     statusBarStyle: "black-translucent",
+  },
+  icons: {
+    apple: "/icons/apple-touch-icon.png",
   },
 };
 
@@ -34,7 +38,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <FavoritesProvider>
           <HistoryProvider>
-            <PlayerProvider>{children}</PlayerProvider>
+            <PlayerProvider>
+              {children}
+              <SWRegister />
+            </PlayerProvider>
           </HistoryProvider>
         </FavoritesProvider>
       </body>
