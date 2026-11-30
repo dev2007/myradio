@@ -3,7 +3,7 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "我的广播 · 全球电台收音机",
+    name: "我的广播",
     short_name: "我的广播",
     description: "免费收听全球 6 万多个广播电台：音乐、新闻、脱口秀，打开就听。",
     start_url: "/",
