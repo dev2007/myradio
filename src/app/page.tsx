@@ -1,5 +1,5 @@
 import { searchStations } from "@/lib/radio-browser";
-import { AppShell } from "@/components/AppShell";
+import { ShellSwitch } from "@/components/ShellSwitch";
 import type { Station } from "@/types/station";
 
 export default async function Home() {
@@ -11,5 +11,5 @@ export default async function Home() {
     initialError = "电台数据源暂时不可用，请稍后重试";
   }
 
-  return <AppShell initialItems={initialItems} initialError={initialError} />;
+  return <ShellSwitch initialItems={initialItems} initialError={initialError} />;
 }

@@ -463,8 +463,121 @@ body {
 
   /* 减少动效下律动被禁，播放时波形条退化为矮静置态——
      改为满幅静置，保证播放状态在波形图上仍可见 */
-  .radio-playing .compact-wave span {
+  .radio-playing .compact-wave span,
+  .radio-playing .face-eq span {
     transform: scaleY(1);
     opacity: 1;
   }
+}
+
+/* ===================== 掌上机（PWA standalone 机面布局） ===================== */
+
+.safe-bottom {
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
+}
+
+/* 实体按键：凸起浮起，按下下沉（响应动作的动效） */
+.face-btn {
+  background: linear-gradient(to bottom, var(--radio-knob-1), var(--radio-knob-2));
+  color: rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+
+.face-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* 液晶换台闪烁：单次刷新反馈 */
+.lcd-flash {
+  animation: lcd-flash 0.18s ease-out;
+}
+
+@keyframes lcd-flash {
+  0% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 频谱律动条（格栅 + 液晶迷你）：条宽高度交给调用方类名，此处只管律动 */
+.face-eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.face-eq span {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--color-accent);
+  opacity: 0.5;
+  transform-origin: bottom;
+  transform: scaleY(0.15);
+}
+
+.radio-playing .face-eq span {
+  opacity: 1;
+  animation: machine-eq-bounce 0.6s ease-in-out infinite alternate;
+}
+
+.radio-playing .face-eq span:nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+.radio-playing .face-eq span:nth-child(3) {
+  animation-delay: 0.24s;
+}
+
+.radio-playing .face-eq span:nth-child(4) {
+  animation-delay: 0.36s;
+}
+
+.radio-playing .face-eq span:nth-child(5) {
+  animation-delay: 0.48s;
+}
+
+/* 格栅律动条用暖琥珀色：在红棕机身上比品牌绿更协调 */
+.face-eq-warm span {
+  background: #f5c542;
+}
+
+/* 真实频谱接手：禁伪律动，条形高度由 useSpectrum 内联 transform 驱动 */
+.radio-playing.viz-real .face-eq span {
+  animation: none;
+}
+
+/* 喇叭格栅条栅罩：横向暗条盖在律动条上，做出喇叭开孔层次 */
+.face-grille {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 3px,
+    rgba(0, 0, 0, 0.55) 3px 7px
+  );
+  border-radius: 0.75rem;
+  pointer-events: none;
+}
+
+/* 音量段式推子：凹槽底 + LED 段 */
+.face-fader {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.2));
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.face-led-on {
+  background: #f5c542;
+  box-shadow: 0 0 6px rgba(245, 197, 66, 0.8);
+}
+
+.face-led-off {
+  background: rgba(255, 255, 255, 0.12);
 }

@@ -1,17 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Station } from "@/types/station";
 import { usePlayer } from "@/lib/player-context";
 import { useFavorites } from "@/lib/favorites-context";
-
-function fauxFrequency(name: string): number {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) {
-    h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  }
-  return 88 + (h % 200) / 10;
-}
+import { useSpectrum } from "@/lib/use-spectrum";
+import { fauxFrequency, FREQ_MAX, FREQ_MIN } from "@/lib/freq";
 
 interface RetroRadioProps {
   station: Station | null;
@@ -37,89 +31,23 @@ const BANDS = ["FM", "AM", "SW"] as const;
 /** 音量旋钮：每 1% 音量对应 3° 旋转，转满 300° 即 100（顺时针加大，到顶不再转） */
 const DEG_PER_PERCENT = 3;
 
-/** 调台旋钮：每转动 30° 才切换一个频道（大阻尼，一格一格精准切换，一圈最多 12 个台） */
+/** 调台旋钮：鼠标每转动 30° 切换一个频道（一圈最多 12 个台）；
+ *  触摸端阻尼更强（45°/台），因为小旋钮上手指更难精准 */
 const CHANNEL_STEP_DEG = 30;
+const TOUCH_CHANNEL_STEP_DEG = 45;
+
+/** 调台拖拽单事件增量上限（度）：吸收触摸采样噪声，快速甩动也不会一跨多档 */
+const TUNING_MAX_DELTA = 20;
+
+/** 调台死区：触点距轴心小于旋钮半径的该比例时角度噪声极大，丢弃该事件 */
+const TUNING_DEAD_ZONE_RATIO = 0.35;
 
 /** 液晶屏频道列表视窗：行高 20px，可视约 6 行，选中项保持在视窗内 */
 const LCD_ROW_H = 20;
 const LCD_VISIBLE = 6;
 
-const FREQ_MIN = 88;
-const FREQ_MAX = 108;
 /** 刻度线：每 2MHz 一条，共 11 条 */
 const FREQ_TICKS = Array.from({ length: 11 }, (_, i) => FREQ_MIN + i * 2);
-
-/** 频谱条数量（喇叭均衡器 5 条 + 迷你波形图 5 条） */
-const VIZ_BARS = 5;
-/** 频谱分析取低频段前 16 个 bin（人耳敏感区，映射更明显） */
-const VIZ_BINS = 16;
-/** 频谱条静止幅度与最大幅度 */
-const VIZ_MIN = 0.15;
-const VIZ_MAX = 0.85;
-
-/**
- * 播放中用 AnalyserNode 实时频谱驱动两组条形（喇叭均衡器 + 迷你波形图）。
- * analyser 为 null（CORS 失败降级/图形库未运行）时关闭 viz-real，走 CSS 伪律动。
- */
-function useSpectrum(
-  isPlaying: boolean,
-  getAnalyser: () => AnalyserNode | null
-): {
-  machineRef: React.RefObject<HTMLDivElement | null>;
-  setBar: (index: number) => (el: HTMLSpanElement | null) => void;
-} {
-  const machineRef = useRef<HTMLDivElement | null>(null);
-  const refs = useRef<(HTMLSpanElement | null)[]>([]);
-
-  useEffect(() => {
-    const barRefs = refs.current;
-    const root = machineRef.current;
-    const analyser = isPlaying ? getAnalyser() : null;
-    // 真实频谱可用与否通过根元素 class 同步到外部系统（CSS 据此启用/禁用伪律动）
-    root?.classList.toggle("viz-real", analyser !== null);
-    if (!analyser) return;
-
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    const smooth = new Array<number>(VIZ_BARS * 2).fill(VIZ_MIN);
-    let raf = 0;
-    const tick = () => {
-      analyser.getByteFrequencyData(data);
-      for (let i = 0; i < VIZ_BARS * 2; i++) {
-        // 两组条共用同一频段映射（喇叭均衡器与波形图同步律动）
-        const band = i % VIZ_BARS;
-        const start = Math.floor((band / VIZ_BARS) * VIZ_BINS) + 1;
-        const end = Math.max(start + 2, Math.floor(((band + 1) / VIZ_BARS) * VIZ_BINS) + 1);
-        let sum = 0;
-        for (let j = start; j < end && j < data.length; j++) sum += data[j];
-        const v = sum / ((end - start) * 255);
-        smooth[i] = smooth[i] * 0.7 + v * 0.3;
-        const el = barRefs[i];
-        if (el) el.style.transform = `scaleY(${(VIZ_MIN + smooth[i] * VIZ_MAX).toFixed(3)})`;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      root?.classList.remove("viz-real");
-      // 停止时清掉内联样式，交还 CSS 基础形态
-      for (const el of barRefs) {
-        if (el) el.style.transform = "";
-      }
-    };
-  }, [isPlaying, getAnalyser]);
-
-  const setBar = useCallback(
-    (index: number) => (el: HTMLSpanElement | null) => {
-      refs.current[index] = el;
-    },
-    []
-  );
-
-  return { machineRef, setBar };
-}
-
-
 
 export function RetroRadio({
   station,
@@ -143,7 +71,8 @@ export function RetroRadio({
   const { machineRef, setBar } = useSpectrum(isPlaying, getAnalyser);
   const knobRef = useRef<HTMLDivElement | null>(null);
   const tuningRef = useRef<HTMLDivElement | null>(null);
-  const tuningDragRef = useRef<number | null>(null);
+  /** 调台拖拽状态：lastAngle 为 null 表示尚未取得有效角度（触点在死区内） */
+  const tuningDragRef = useRef<{ lastAngle: number | null; pointerType: string } | null>(null);
   /** 调台棘轮模型：detent 为虚拟档位计数，pos 为连续累积角度；
    *  每跨过一档恰好切换一个频道，到列表尽头即机械止点（不再积攒死行程） */
   const tuningDetentRef = useRef(0);
@@ -252,25 +181,40 @@ export function RetroRadio({
       if (!el) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       el.setPointerCapture(e.pointerId);
-      tuningDragRef.current = pointerAngle(el, e.clientX, e.clientY);
+      tuningDragRef.current = { lastAngle: null, pointerType: e.pointerType };
     },
-    [pointerAngle]
+    []
   );
 
   const onTuningPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (tuningDragRef.current === null) return;
+      const drag = tuningDragRef.current;
+      if (!drag) return;
       if (e.pointerType === "mouse" && e.buttons === 0) {
         endTuningDrag();
         return;
       }
-      const angle = pointerAngle(tuningRef.current, e.clientX, e.clientY);
-      let delta = angle - tuningDragRef.current;
+      const el = tuningRef.current;
+      const rect = el?.getBoundingClientRect();
+      if (!rect) return;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
+      // 死区：触点太靠近轴心时 atan2 角度噪声极大，直接丢弃，避免频道乱跳
+      if (dist < Math.max(rect.width, rect.height) * 0.5 * TUNING_DEAD_ZONE_RATIO) return;
+      const angle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+      if (drag.lastAngle === null) {
+        drag.lastAngle = angle;
+        return;
+      }
+      let delta = angle - drag.lastAngle;
       delta = ((delta + 540) % 360) - 180;
-      tuningDragRef.current = angle;
+      delta = Math.max(Math.min(delta, TUNING_MAX_DELTA), -TUNING_MAX_DELTA);
+      drag.lastAngle = angle;
       // 连续累积角度，换算目标档位；每跨过一档切换并播放一次频道
+      const step = drag.pointerType === "mouse" ? CHANNEL_STEP_DEG : TOUCH_CHANNEL_STEP_DEG;
       tuningPosRef.current += delta;
-      const target = Math.round(tuningPosRef.current / CHANNEL_STEP_DEG);
+      const target = Math.round(tuningPosRef.current / step);
       const want = target - tuningDetentRef.current;
       if (want === 0) return;
       const dir = want > 0 ? 1 : -1;
@@ -286,10 +230,10 @@ export function RetroRadio({
         tuningDetentRef.current += dir * allowed;
       }
       // 完成切换或到达限位后，虚拟位置都回到当前档位（机械止点，不积攒死行程）
-      tuningPosRef.current = tuningDetentRef.current * CHANNEL_STEP_DEG;
-      setTuningAngle(tuningDetentRef.current * CHANNEL_STEP_DEG);
+      tuningPosRef.current = tuningDetentRef.current * step;
+      setTuningAngle(tuningDetentRef.current * step);
     },
-    [pointerAngle, channels, station, onChannelSelect, endTuningDrag]
+    [channels, station, onChannelSelect, endTuningDrag]
   );
 
   const onTuningKeyDown = useCallback(
