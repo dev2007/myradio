@@ -20,8 +20,9 @@ const SWIPE_THRESHOLD = 40;
 /** 换台键长按连发：起步延迟与重复间隔 */
 const REPEAT_START = 400;
 const REPEAT_INTERVAL = 140;
-/** 液晶频道列表行高（选中项保持视窗上部第二行） */
+/** 液晶频道列表行高与可视行数（只渲染窗口内的行，避免焦点落在溢出隐藏的行上） */
 const LCD_ROW_H = 28;
+const LCD_VISIBLE_ROWS = 9;
 /** 液晶顶部伪频率刻度线：每 2MHz 一条 */
 const FREQ_TICKS = Array.from({ length: 11 }, (_, i) => FREQ_MIN + i * 2);
 
@@ -117,6 +118,8 @@ export function RadioFace() {
   // 液晶屏默认展示播放历史列表
   const [listTab, setListTab] = useState<"favorites" | "history">("history");
   const [menuOpen, setMenuOpen] = useState(false);
+  /** 设置抽屉的触发按钮：关闭抽屉后焦点回归 */
+  const menuOpenerRef = useRef<HTMLButtonElement | null>(null);
   const [randomLoading, setRandomLoading] = useState(false);
   useShareAutoPlay();
   const { machineRef, setBar } = useSpectrum(state === "playing", getAnalyser);
@@ -223,7 +226,7 @@ export function RadioFace() {
     Math.min(Math.max(channelIndex - 1, 0), Math.max(channels.length - 1, 0)) * LCD_ROW_H;
 
   const tabBtn =
-    "face-btn flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium";
+    "face-btn flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium";
 
   return (
     <div
@@ -275,36 +278,38 @@ export function RadioFace() {
 
         <div aria-hidden="true" className="mx-1 h-px shrink-0 bg-white/10" />
 
-        {/* 频道列表：紧凑行，选中项保持在视窗上部 */}
+        {/* 频道列表：紧凑行，只渲染可视窗口内的行（避免焦点落在溢出隐藏的行上） */}
         <div
           key={`${listTab}-${current?.uuid ?? "none"}`}
           className="lcd-flash min-h-0 flex-1 overflow-hidden pt-1"
           aria-label={`${listTab === "favorites" ? "收藏" : "播放历史"}列表`}
-          role="listbox"
-          aria-activedescendant={channelIndex >= 0 ? `face-lcd-row-${channelIndex}` : undefined}
         >
           <div style={{ transform: `translateY(${-listOffset}px)` }}>
             {channels.length > 0 ? (
-              channels.map((s, i) => {
-                const isCurrent = current?.uuid === s.uuid;
-                return (
-                  <button
-                    key={s.uuid}
-                    id={`face-lcd-row-${i}`}
-                    role="option"
-                    aria-selected={isCurrent}
-                    onClick={() => playStation(s)}
-                    className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left font-mono text-xs transition-colors ${
-                      isCurrent ? "bg-[#7fe9a8]/15 text-[#7fe9a8]" : "text-[#7fe9a8]/55"
-                    }`}
-                  >
-                    <span aria-hidden="true" className="w-3 shrink-0 text-[10px]">
-                      {isCurrent ? "▶" : ""}
-                    </span>
-                    <span className="truncate">{s.name}</span>
-                  </button>
-                );
-              })
+              channels
+                .slice(
+                  Math.floor(listOffset / LCD_ROW_H),
+                  Math.floor(listOffset / LCD_ROW_H) + LCD_VISIBLE_ROWS
+                )
+                .map((s) => {
+                  const isCurrent = current?.uuid === s.uuid;
+                  return (
+                    <button
+                      key={s.uuid}
+                      aria-current={isCurrent || undefined}
+                      aria-label={`播放 ${s.name}`}
+                      onClick={() => playStation(s)}
+                      className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left font-mono text-xs transition-colors ${
+                        isCurrent ? "bg-[#7fe9a8]/15 text-[#7fe9a8]" : "text-[#7fe9a8]/55"
+                      }`}
+                    >
+                      <span aria-hidden="true" className="w-3 shrink-0 text-[10px]">
+                        {isCurrent ? "▶" : ""}
+                      </span>
+                      <span className="truncate">{s.name}</span>
+                    </button>
+                  );
+                })
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
                 <span aria-hidden="true" className="text-3xl opacity-40">
@@ -369,7 +374,7 @@ export function RadioFace() {
             type="button"
             onClick={pressSleepTimer}
             aria-label="睡眠定时"
-            className="face-btn flex h-10 min-w-[64px] items-center justify-center gap-1 rounded-full px-2.5 text-xs font-medium"
+            className="face-btn flex h-11 min-w-[64px] items-center justify-center gap-1 rounded-full px-2.5 text-xs font-medium"
           >
             <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="13" r="8" />
@@ -538,14 +543,14 @@ export function RadioFace() {
         </div>
       </div>
 
-      {/* 底行小键：分享 / 主题 / 设置 */}
+      {/* 底行小键：分享 / 主题 / 设置（44px 热区） */}
       <div className="flex shrink-0 items-center justify-center gap-3 px-5 safe-bottom py-2">
         <button
           type="button"
           onClick={() => void onShare()}
           aria-label="分享当前电台"
           disabled={!current}
-          className="face-btn flex h-9 w-9 items-center justify-center rounded-full disabled:opacity-40"
+          className="face-btn flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-40"
         >
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="18" cy="5" r="3" />
@@ -554,14 +559,15 @@ export function RadioFace() {
             <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
           </svg>
         </button>
-        <ThemeToggle className="face-btn flex h-9 w-9 items-center justify-center rounded-full" />
+        <ThemeToggle className="face-btn flex h-11 w-11 items-center justify-center rounded-full" />
         <button
+          ref={menuOpenerRef}
           type="button"
           onClick={() => setMenuOpen(true)}
           aria-label="打开搜索与数据备份"
           aria-haspopup="dialog"
           aria-expanded={menuOpen}
-          className="face-btn flex h-9 w-9 items-center justify-center rounded-full"
+          className="face-btn flex h-11 w-11 items-center justify-center rounded-full"
         >
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="3" />
@@ -572,7 +578,10 @@ export function RadioFace() {
 
       <RadioFaceMenu
         open={menuOpen}
-        onClose={() => setMenuOpen(false)}
+        onClose={() => {
+          setMenuOpen(false);
+          menuOpenerRef.current?.focus();
+        }}
         listTab={listTab}
         onListTabChange={setListTab}
       />

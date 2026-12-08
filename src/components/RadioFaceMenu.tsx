@@ -156,7 +156,7 @@ export function RadioFaceMenu({ open, onClose, listTab, onListTabChange }: Radio
         aria-modal="true"
         aria-label="频道列表与设置"
         className={`fixed inset-x-0 bottom-0 z-50 flex max-h-[80dvh] flex-col rounded-t-2xl border-t border-border bg-surface shadow-2xl transition-transform duration-300 ease-out safe-bottom ${
-          open ? "translate-y-0" : "pointer-events-none translate-y-full"
+          open ? "translate-y-0" : "invisible translate-y-full"
         }`}
       >
         <div className="flex items-center justify-between px-4 pb-2 pt-3">
@@ -204,7 +204,7 @@ export function RadioFaceMenu({ open, onClose, listTab, onListTabChange }: Radio
               }}
               placeholder="搜索电台名称…"
               aria-label="搜索电台名称"
-              className="h-11 w-full rounded-full border border-border bg-background px-4 text-sm text-text placeholder:text-text-muted focus:border-primary/60"
+              className="h-11 w-full rounded-full border border-border bg-background px-4 text-base text-text placeholder:text-text-muted focus:border-primary/60"
             />
           </div>
         )}
