@@ -85,21 +85,27 @@ export function RadioFaceMenu({ open, onClose, listTab, onListTabChange }: Radio
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // 搜索防抖 300ms（清空关键词时由 onChange 立即清结果）
+  // 搜索 tab：有关键词时防抖 300ms 搜索；无关键词时展示热门电台（收听量优先）
   useEffect(() => {
+    if (tab !== "search") return;
     const q = query.trim();
-    if (tab !== "search" || !q) return;
-    const id = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const res = await fetch(`/api/stations?name=${encodeURIComponent(q)}&limit=30`);
-        setResults(res.ok ? ((await res.json()) as { items: Station[] }).items : []);
-      } catch {
-        setResults([]);
-      } finally {
-        setSearching(false);
-      }
-    }, 300);
+    const id = setTimeout(
+      async () => {
+        setSearching(true);
+        try {
+          const url = q
+            ? `/api/stations?name=${encodeURIComponent(q)}&limit=30`
+            : `/api/stations?order=clickcount&limit=30`;
+          const res = await fetch(url);
+          setResults(res.ok ? ((await res.json()) as { items: Station[] }).items : []);
+        } catch {
+          setResults([]);
+        } finally {
+          setSearching(false);
+        }
+      },
+      q ? 300 : 0
+    );
     return () => clearTimeout(id);
   }, [query, tab]);
 
@@ -202,8 +208,8 @@ export function RadioFaceMenu({ open, onClose, listTab, onListTabChange }: Radio
                 setQuery(e.target.value);
                 if (!e.target.value.trim()) setResults(null);
               }}
-              placeholder="搜索电台名称…"
-              aria-label="搜索电台名称"
+              placeholder="搜索电台名称（留空看热门）"
+              aria-label="搜索电台名称，留空展示热门电台"
               className="h-11 w-full rounded-full border border-border bg-background px-4 text-base text-text placeholder:text-text-muted focus:border-primary/60"
             />
           </div>
@@ -256,7 +262,7 @@ export function RadioFaceMenu({ open, onClose, listTab, onListTabChange }: Radio
             ))
           ) : (
             <p className="px-2 py-6 text-center text-xs text-text-muted">
-              {searching ? "正在搜索…" : emptyText}
+              {searching ? "正在加载电台…" : emptyText}
             </p>
           )}
         </div>
