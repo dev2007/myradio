@@ -20,8 +20,8 @@ const SWIPE_THRESHOLD = 40;
 /** 换台键长按连发：起步延迟与重复间隔 */
 const REPEAT_START = 400;
 const REPEAT_INTERVAL = 140;
-/** 频谱条：格栅均衡器 5 条（0-4）+ 液晶迷你波形 5 条（5-9） */
-
+/** 液晶频道列表行高（选中项保持视窗上部第二行） */
+const LCD_ROW_H = 28;
 /** 液晶顶部伪频率刻度线：每 2MHz 一条 */
 const FREQ_TICKS = Array.from({ length: 11 }, (_, i) => FREQ_MIN + i * 2);
 
@@ -72,6 +72,32 @@ function RepeatButton({
   );
 }
 
+/** 液晶屏台标：favicon 走代理，失败回退首字母渐变块 */
+function StationMark({ station, size }: { station: Station; size: number }) {
+  const [failed, setFailed] = useState(false);
+  return station.favicon && !failed ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/api/favicon?url=${encodeURIComponent(station.favicon)}`}
+      alt=""
+      width={size}
+      height={size}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="shrink-0 rounded-lg bg-white/10 object-cover"
+      style={{ width: size, height: size }}
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#cb4f3b]/60 to-[#22d3ee]/50 font-bold text-white"
+      style={{ width: size, height: size, fontSize: size * 0.4 }}
+    >
+      {station.name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 export function RadioFace() {
   const {
     current,
@@ -88,29 +114,20 @@ export function RadioFace() {
   } = usePlayer();
   const { favorites, isFavorite, toggleFavorite } = useFavorites();
   const { history } = useHistory();
-  const [listTab, setListTab] = useState<"favorites" | "history">("favorites");
+  // 液晶屏默认展示播放历史列表
+  const [listTab, setListTab] = useState<"favorites" | "history">("history");
   const [menuOpen, setMenuOpen] = useState(false);
   const [randomLoading, setRandomLoading] = useState(false);
-  const [clock, setClock] = useState("");
   useShareAutoPlay();
   const { machineRef, setBar } = useSpectrum(state === "playing", getAnalyser);
 
   const isLoading = state === "loading";
   const isPlaying = state === "playing";
 
-  // 铭牌行时钟：真实时间每秒刷新
-  useEffect(() => {
-    const tick = () =>
-      setClock(new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }));
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, []);
-
   const channels = listTab === "favorites" ? favorites : history;
   const channelIndex = current ? channels.findIndex((s) => s.uuid === current.uuid) : -1;
 
-  /** 换台（环形）：当前台不在列表中时，右方向第一档进列表头、左方向进列表尾 */
+  /** 换台（环形）：当前台不在列表中时，向下第一档进列表头、向上进列表尾 */
   const stepChannel = useCallback(
     (dir: number) => {
       if (channels.length === 0) {
@@ -128,7 +145,7 @@ export function RadioFace() {
     [channels, channelIndex, playStation, listTab]
   );
 
-  /** 随机播放：与桌面 RadioHome 同款逻辑 */
+  /** 随机播放：先切历史列表让液晶屏立即显示新电台，再开播（连接期间播放键显示光晕） */
   const playRandom = useCallback(async () => {
     if (randomLoading) return;
     setRandomLoading(true);
@@ -139,8 +156,8 @@ export function RadioFace() {
       const candidates = data.items.filter((s) => s.uuid !== current?.uuid);
       if (candidates.length === 0) throw new Error();
       const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      playStation(pick);
       if (listTab === "favorites" && !isFavorite(pick.uuid)) setListTab("history");
+      playStation(pick);
     } catch {
       toast("没挑到电台，再试一次吧");
     } finally {
@@ -194,39 +211,32 @@ export function RadioFace() {
         ? "正在播放"
         : current
           ? "已暂停"
-          : "选择电台开始收听";
+          : "待机";
   const sleepText =
     sleepPending !== null
       ? `定时 ${sleepPending} 分钟`
       : sleepRemaining !== null
         ? `睡眠 ${Math.floor(sleepRemaining / 60)}:${String(sleepRemaining % 60).padStart(2, "0")}`
         : null;
+  // 列表滚动偏移：选中项保持在视窗第二行，越界钳制
+  const listOffset =
+    Math.min(Math.max(channelIndex - 1, 0), Math.max(channels.length - 1, 0)) * LCD_ROW_H;
+
+  const tabBtn =
+    "face-btn flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium";
 
   return (
     <div
       ref={machineRef}
-      className="radio-machine relative flex h-dvh flex-col overflow-hidden bg-gradient-to-b from-[var(--radio-body-1)] to-[var(--radio-body-2)] text-white select-none"
+      className="radio-machine relative flex h-dvh flex-col overflow-hidden bg-gradient-to-b from-[var(--radio-body-1)] to-[var(--radio-body-2)] pt-[max(0px,env(safe-area-inset-top))] text-white select-none shadow-[inset_0_0_130px_rgba(0,0,0,0.45)]"
     >
-      {/* 铭牌行：LED / 品牌 / 时钟 */}
-      <header className="safe-top flex shrink-0 items-center justify-between px-4 pb-2 pt-3">
-        <span
-          aria-hidden="true"
-          className={`h-2.5 w-2.5 rounded-full ${isPlaying ? "bg-[#ff5a45] shadow-[0_0_8px_2px_rgba(255,90,69,0.7)]" : "bg-black/40"}`}
-        />
-        <p className="text-xs font-semibold tracking-[0.3em] text-white/70">我的广播</p>
-        <p className="font-mono text-sm text-white/80" suppressHydrationWarning>
-          {clock}
-        </p>
-      </header>
-
-      {/* 液晶区：滑动切台 */}
+      {/* 液晶区：伪频率刻度条 + 正在播放英雄区 + 频道列表 + 状态行，左右滑动切台 */}
       <section
         aria-label="液晶屏"
-        className="mx-3 flex min-h-0 flex-1 touch-pan-y flex-col rounded-2xl border border-black/40 bg-[var(--radio-screen)] p-3 shadow-[inset_0_2px_10px_rgba(0,0,0,0.7)]"
+        className="mx-3 mt-3 flex min-h-0 flex-1 touch-pan-y flex-col rounded-2xl border border-black/40 bg-[var(--radio-screen)] p-3 shadow-[inset_0_2px_10px_rgba(0,0,0,0.7)]"
         onTouchStart={onLcdTouchStart}
         onTouchEnd={onLcdTouchEnd}
       >
-        {/* 伪频率刻度条（红针纯装饰） */}
         <div aria-hidden="true" className="relative h-8 shrink-0">
           <div className="absolute inset-x-1 top-5 h-px bg-white/25" />
           {FREQ_TICKS.map((t) => (
@@ -244,27 +254,79 @@ export function RadioFace() {
           <span className="absolute right-0 top-0 font-mono text-[10px] text-white/40">{FREQ_MAX}</span>
         </div>
 
-        {/* 台名：换台时液晶闪一下 */}
-        <div key={current?.uuid ?? "none"} className="lcd-flash flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-2 text-center">
+        {/* 正在播放英雄区：台标 + 台名 + 地区/类型（收音机 App 惯例的主视觉） */}
+        <div key={current?.uuid ?? "none"} className="lcd-flash flex shrink-0 items-center gap-3 px-1 pb-2 pt-2">
           {current ? (
-            <p className="line-clamp-2 text-balance font-mono text-2xl font-semibold leading-snug text-[#7fe9a8]">
-              {current.name}
-            </p>
+            <>
+              <StationMark station={current} size={48} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xl font-semibold text-[#7fe9a8]">{current.name}</p>
+                <p className="truncate text-xs text-[#7fe9a8]/60">
+                  {current.country || "未知地区"}
+                  {current.tags[0] && ` · ${current.tags[0]}`}
+                  {current.bitrate > 0 && ` · ${current.bitrate} kbps`}
+                </p>
+              </div>
+            </>
           ) : (
-            <p className="text-xl text-[#7fe9a8]/60">· 待机 ·</p>
-          )}
-          {current && (
-            <p className="text-xs text-[#7fe9a8]/70">
-              {current.country || "未知地区"}
-              {current.tags[0] && ` · ${current.tags[0]}`}
-              {current.bitrate > 0 && ` · ${current.bitrate} kbps`}
-            </p>
+            <p className="flex h-12 items-center text-xl text-[#7fe9a8]/60">· 待机 ·</p>
           )}
         </div>
 
-        {/* 状态行：状态文案 / 睡眠定时 / 迷你频谱 */}
+        <div aria-hidden="true" className="mx-1 h-px shrink-0 bg-white/10" />
+
+        {/* 频道列表：紧凑行，选中项保持在视窗上部 */}
+        <div
+          key={`${listTab}-${current?.uuid ?? "none"}`}
+          className="lcd-flash min-h-0 flex-1 overflow-hidden pt-1"
+          aria-label={`${listTab === "favorites" ? "收藏" : "播放历史"}列表`}
+          role="listbox"
+          aria-activedescendant={channelIndex >= 0 ? `face-lcd-row-${channelIndex}` : undefined}
+        >
+          <div style={{ transform: `translateY(${-listOffset}px)` }}>
+            {channels.length > 0 ? (
+              channels.map((s, i) => {
+                const isCurrent = current?.uuid === s.uuid;
+                return (
+                  <button
+                    key={s.uuid}
+                    id={`face-lcd-row-${i}`}
+                    role="option"
+                    aria-selected={isCurrent}
+                    onClick={() => playStation(s)}
+                    className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left font-mono text-xs transition-colors ${
+                      isCurrent ? "bg-[#7fe9a8]/15 text-[#7fe9a8]" : "text-[#7fe9a8]/55"
+                    }`}
+                  >
+                    <span aria-hidden="true" className="w-3 shrink-0 text-[10px]">
+                      {isCurrent ? "▶" : ""}
+                    </span>
+                    <span className="truncate">{s.name}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+                <span aria-hidden="true" className="text-3xl opacity-40">
+                  📻
+                </span>
+                <p className="px-4 text-xs text-[#7fe9a8]/50">
+                  {listTab === "favorites"
+                    ? "收藏列表是空的，播放时按 ♥ 收藏电台"
+                    : "还没有播放历史，切到的电台会出现在这里"}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 状态行：LED / 状态文案 / 睡眠定时 / 迷你频谱 */}
         <div className="flex shrink-0 items-center justify-between gap-2 pt-2">
-          <p role={error ? "alert" : "status"} className="flex-1 truncate text-xs text-[#7fe9a8]/80">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${isPlaying ? "bg-[#ff5a45] shadow-[0_0_8px_2px_rgba(255,90,69,0.7)]" : "bg-white/20"}`}
+          />
+          <p role={error ? "alert" : "status"} className="min-w-0 flex-1 truncate text-xs text-[#7fe9a8]/80">
             {statusText}
           </p>
           {sleepText && <p className="shrink-0 text-xs text-[#f5c542]">{sleepText}</p>}
@@ -274,130 +336,157 @@ export function RadioFace() {
             ))}
           </span>
         </div>
-        <p className="shrink-0 self-center pt-2 text-[10px] text-white/30">左右滑动液晶屏切换电台</p>
       </section>
 
-      {/* 喇叭格栅：频谱律动条 + 横向条栅罩 */}
-      <div aria-hidden="true" className="relative mx-3 mt-2 h-14 shrink-0">
-        <div className="absolute inset-0 rounded-xl bg-black/25 shadow-[inset_0_2px_8px_rgba(0,0,0,0.6)]" />
-        <div className="face-eq face-eq-warm absolute inset-x-6 bottom-1 top-1 flex items-end justify-center gap-3">
-          {Array.from({ length: 5 }, (_, i) => (
-            <span key={i} ref={setBar(i)} className="w-4 rounded-sm" />
-          ))}
+      {/* 控制面板：浅一档的面板底色，承载全部实体件 */}
+      <div className="face-panel mx-3 mt-3 flex shrink-0 flex-col gap-3 rounded-2xl p-3">
+        {/* 面板首行：收藏/历史列表切换 + 睡眠 */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setListTab("favorites")}
+            aria-pressed={listTab === "favorites"}
+            className={`${tabBtn} ${listTab === "favorites" ? "face-btn-active" : ""}`}
+          >
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7z" />
+            </svg>
+            收藏
+          </button>
+          <button
+            type="button"
+            onClick={() => setListTab("history")}
+            aria-pressed={listTab === "history"}
+            className={`${tabBtn} ${listTab === "history" ? "face-btn-active" : ""}`}
+          >
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            历史
+          </button>
+          <button
+            type="button"
+            onClick={pressSleepTimer}
+            aria-label="睡眠定时"
+            className="face-btn flex h-10 min-w-[64px] items-center justify-center gap-1 rounded-full px-2.5 text-xs font-medium"
+          >
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="13" r="8" />
+              <path d="M12 9v4l2.5 2.5M9 2h6" />
+            </svg>
+            {sleepText ?? "睡眠"}
+          </button>
         </div>
-        {/* 条栅罩：横向暗条盖在律动条上，做出喇叭格栅层次 */}
-        <div className="face-grille absolute inset-0 rounded-xl" />
-      </div>
 
-      {/* 主控排：收藏 / 电源 / 随机 */}
-      <div className="flex shrink-0 items-center justify-center gap-6 px-6 pb-1 pt-3">
-        <button
-          type="button"
-          onClick={() => current && toggleFavorite(current)}
-          aria-pressed={current ? isFavorite(current.uuid) : false}
-          aria-label={current && isFavorite(current.uuid) ? "取消收藏当前电台" : "收藏当前电台"}
-          disabled={!current}
-          className="face-btn flex h-13 w-13 items-center justify-center rounded-full disabled:opacity-40"
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill={current && isFavorite(current.uuid) ? "#e23b2e" : "none"}
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7z" />
-          </svg>
-        </button>
+        {/* 主行：圆形喇叭 | 电源键 | 2×2 功能格（随机/♥/▲/▼） */}
+        <div className="flex items-center gap-4">
+          <div aria-hidden="true" className="face-speaker relative h-30 w-30 shrink-0 rounded-full">
+            <div className="face-eq face-eq-warm absolute inset-x-6 bottom-6 top-6 flex items-end justify-center gap-2">
+              {Array.from({ length: 5 }, (_, i) => (
+                <span key={i} ref={setBar(i)} className="w-1.5 rounded-sm" />
+              ))}
+            </div>
+          </div>
 
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label={isPlaying ? "暂停" : "播放"}
-          disabled={!current}
-          className="face-btn relative flex h-19 w-19 items-center justify-center rounded-full disabled:opacity-40"
-        >
-          {isPlaying && (
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 rounded-full ring-2 ring-[#ff5a45]/70 [animation:power-pulse_1.4s_ease-out_infinite]"
-            />
-          )}
-          {isLoading ? (
-            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" className="animate-spin">
-              <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.3" />
-              <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          ) : isPlaying ? (
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="4" width="4" height="16" rx="1" />
-              <rect x="14" y="4" width="4" height="16" rx="1" />
-            </svg>
-          ) : (
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" />
-            </svg>
-          )}
-        </button>
+          <div className="flex min-w-0 flex-1 justify-center">
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={isPlaying ? "暂停" : "播放"}
+              disabled={!current}
+              className="face-btn relative flex h-24 w-24 items-center justify-center rounded-full disabled:opacity-40"
+            >
+              {/* 连接中/播放中的光晕：随机点选后台名先刷新，光晕随后点亮 */}
+              {(isLoading || isPlaying) && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-0 rounded-full ring-2 [animation:power-pulse_1.4s_ease-out_infinite] ${
+                    isLoading ? "ring-[#f5c542]/80" : "ring-[#ff5a45]/70"
+                  }`}
+                />
+              )}
+              {isPlaying ? (
+                <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                </svg>
+              ) : (
+                <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" />
+                </svg>
+              )}
+            </button>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => void playRandom()}
-          aria-label="随机播放一个电台"
-          aria-busy={randomLoading}
-          className="face-btn flex h-13 w-13 items-center justify-center rounded-full"
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M3 6h3.5c5 0 6.5 12 11.5 12H21" />
-            <path d="M3 18h3.5c1.6 0 2.9-1.3 3.9-2.9M21 6h-3c-1.6 0-2.9 1.3-3.9 2.9" />
-            <path d="M18 3l3 3-3 3M18 15l3 3-3 3" />
-          </svg>
-        </button>
-      </div>
+          <div className="grid w-30 shrink-0 grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => void playRandom()}
+              aria-label="随机播放一个电台"
+              aria-busy={randomLoading}
+              className="face-btn flex h-14 w-14 items-center justify-center rounded-2xl"
+            >
+              <svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M3 6h3.5c5 0 6.5 12 11.5 12H21" />
+                <path d="M3 18h3.5c1.6 0 2.9-1.3 3.9-2.9M21 6h-3c-1.6 0-2.9 1.3-3.9 2.9" />
+                <path d="M18 3l3 3-3 3M18 15l3 3-3 3" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => current && toggleFavorite(current)}
+              aria-pressed={current ? isFavorite(current.uuid) : false}
+              aria-label={current && isFavorite(current.uuid) ? "取消收藏当前电台" : "收藏当前电台"}
+              disabled={!current}
+              className="face-btn flex h-14 w-14 items-center justify-center rounded-2xl disabled:opacity-40"
+            >
+              <svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill={current && isFavorite(current.uuid) ? "#e23b2e" : "none"}
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7z" />
+              </svg>
+            </button>
+            <RepeatButton
+              action={() => stepChannel(-1)}
+              aria-label="上一个电台"
+              className="face-btn flex h-14 w-14 items-center justify-center rounded-2xl"
+            >
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 14.5L12 7.5l7 7" />
+              </svg>
+            </RepeatButton>
+            <RepeatButton
+              action={() => stepChannel(1)}
+              aria-label="下一个电台"
+              className="face-btn flex h-14 w-14 items-center justify-center rounded-2xl"
+            >
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 9.5l7 7 7-7" />
+              </svg>
+            </RepeatButton>
+          </div>
+        </div>
 
-      {/* 换台键 */}
-      <div className="flex shrink-0 items-stretch justify-center gap-3 px-5 pb-1 pt-2">
-        <RepeatButton
-          action={() => stepChannel(-1)}
-          aria-label="上一个电台"
-          className="face-btn flex h-12 flex-1 items-center justify-center gap-1 rounded-2xl text-sm font-semibold"
-        >
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M10 3.5L5.5 8L10 12.5" />
-          </svg>
-          换台
-        </RepeatButton>
-        <RepeatButton
-          action={() => stepChannel(1)}
-          aria-label="下一个电台"
-          className="face-btn flex h-12 flex-1 items-center justify-center gap-1 rounded-2xl text-sm font-semibold"
-        >
-          换台
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M6 3.5L10.5 8L6 12.5" />
-          </svg>
-        </RepeatButton>
-      </div>
-
-      {/* 音量段式推子 */}
-      <div className="flex shrink-0 items-center gap-3 px-5 py-2">
-        <span aria-hidden="true" className="text-xs text-white/60">
-          音量
-        </span>
+        {/* 面板底行：音量推子 */}
         <div
           ref={faderRef}
           role="slider"
@@ -431,7 +520,7 @@ export function RadioFace() {
               setVolume(Math.max(volume - 0.05, 0));
             }
           }}
-          className="face-fader relative h-10 min-w-[44px] flex-1 touch-none cursor-pointer rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="face-fader relative h-10 touch-none cursor-pointer rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
           <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-between gap-[2px]">
             {Array.from({ length: VOL_SEGMENTS }, (_, i) => (
@@ -449,48 +538,35 @@ export function RadioFace() {
         </div>
       </div>
 
-      {/* 次控排：睡眠 / 分享 / 主题 / 频道列表 */}
-      <div className="flex shrink-0 items-center justify-center gap-2 px-5 safe-bottom pb-2 pt-1">
-        <button
-          type="button"
-          onClick={pressSleepTimer}
-          aria-label="睡眠定时"
-          className="face-btn flex h-11 min-w-[68px] items-center justify-center gap-1 rounded-full px-3 text-xs font-medium"
-        >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="13" r="8" />
-            <path d="M12 9v4l2.5 2.5M9 2h6" />
-          </svg>
-          {sleepText ?? "睡眠"}
-        </button>
+      {/* 底行小键：分享 / 主题 / 设置 */}
+      <div className="flex shrink-0 items-center justify-center gap-3 px-5 safe-bottom py-2">
         <button
           type="button"
           onClick={() => void onShare()}
           aria-label="分享当前电台"
           disabled={!current}
-          className="face-btn flex h-11 min-w-[68px] items-center justify-center gap-1 rounded-full px-3 text-xs font-medium disabled:opacity-40"
+          className="face-btn flex h-9 w-9 items-center justify-center rounded-full disabled:opacity-40"
         >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="18" cy="5" r="3" />
             <circle cx="6" cy="12" r="3" />
             <circle cx="18" cy="19" r="3" />
             <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
           </svg>
-          分享
         </button>
-        <ThemeToggle />
+        <ThemeToggle className="face-btn flex h-9 w-9 items-center justify-center rounded-full" />
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
-          aria-label="打开频道列表与设置"
+          aria-label="打开搜索与数据备份"
           aria-haspopup="dialog"
           aria-expanded={menuOpen}
-          className="face-btn flex h-11 min-w-[68px] items-center justify-center gap-1 rounded-full px-3 text-xs font-medium"
+          className="face-btn flex h-9 w-9 items-center justify-center rounded-full"
         >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 6h16M4 12h16M4 18h10" />
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
           </svg>
-          列表
         </button>
       </div>
 

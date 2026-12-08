@@ -11,6 +11,12 @@ function subscribe(onChange: () => void) {
 }
 
 function getSnapshot(): boolean {
+  // 验证捷径：URL 带 ?standalone=1 时强制按机面布局渲染（无需真实安装 PWA）
+  try {
+    if (new URLSearchParams(window.location.search).has("standalone")) return true;
+  } catch {
+    // 忽略解析异常
+  }
   return window.matchMedia(MEDIA).matches;
 }
 

@@ -31,6 +31,9 @@
   --radio-knob-1: #4a403c;
   --radio-knob-2: #2b2422;
   --radio-screen: #10141f;
+  /* 控制面板：暖炭色面板底（与深色液晶屏连成一体，机身红做边框） */
+  --face-plate-1: #3a312c;
+  --face-plate-2: #2a221e;
 }
 
 [data-theme="dark"] {
@@ -54,6 +57,8 @@
   --radio-knob-1: #383029;
   --radio-knob-2: #1c1715;
   --radio-screen: #0c101a;
+  --face-plate-1: #3a312c;
+  --face-plate-2: #2a221e;
 }
 
 /* 无显式选择（无 data-theme）时跟随系统深浅色；
@@ -79,6 +84,8 @@
     --radio-knob-1: #383029;
     --radio-knob-2: #1c1715;
     --radio-screen: #0c101a;
+    --face-plate-1: #3a312c;
+    --face-plate-2: #2a221e;
   }
 }
 
@@ -476,6 +483,16 @@ body {
   padding-bottom: max(0px, env(safe-area-inset-bottom));
 }
 
+/* 控制面板：与机身区分的浅色面板底 + 内凹槽边（晶体管收音机面板惯例） */
+.face-panel {
+  background: linear-gradient(to bottom, var(--face-plate-1), var(--face-plate-2));
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.25),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
 /* 实体按键：凸起浮起，按下下沉（响应动作的动效） */
 .face-btn {
   background: linear-gradient(to bottom, var(--radio-knob-1), var(--radio-knob-2));
@@ -493,6 +510,14 @@ body {
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* 按下的锁定态（收藏/历史 tab 激活）：内陷 + 琥珀高亮 */
+.face-btn-active {
+  color: #f5c542;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.5),
+    0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* 液晶换台闪烁：单次刷新反馈 */
@@ -549,6 +574,16 @@ body {
 /* 格栅律动条用暖琥珀色：在红棕机身上比品牌绿更协调 */
 .face-eq-warm span {
   background: #f5c542;
+}
+
+/* 圆形喇叭：同心圆网罩纹理 + 内凹立体感（单层 background：多层会被 Lightning CSS 丢弃） */
+.face-speaker {
+  background: repeating-radial-gradient(circle at center, #3a2a24 0 2px, #221812 2px 5px);
+  box-shadow:
+    inset 0 14px 24px rgba(255, 255, 255, 0.08),
+    inset 0 -10px 20px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 4px rgba(0, 0, 0, 0.3),
+    0 3px 8px rgba(0, 0, 0, 0.4);
 }
 
 /* 真实频谱接手：禁伪律动，条形高度由 useSpectrum 内联 transform 驱动 */

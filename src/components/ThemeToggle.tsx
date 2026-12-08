@@ -35,7 +35,7 @@ function getServerSnapshot(): Theme {
 }
 
 /** 顶栏明暗主题切换：显式选择写入 html data-theme 并持久化到 localStorage */
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   // 水合前（首帧绘制前）应用已保存的主题。cacheComponents 下不能用内联脚本首帧设置，
@@ -67,7 +67,10 @@ export function ThemeToggle() {
       onClick={toggle}
       aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
       aria-pressed={theme === "dark"}
-      className="flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface text-text-muted transition-colors hover:border-primary/40 hover:text-text"
+      className={
+        className ??
+        "flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface text-text-muted transition-colors hover:border-primary/40 hover:text-text"
+      }
     >
       {theme === "dark" ? (
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
